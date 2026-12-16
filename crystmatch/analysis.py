@@ -18,6 +18,7 @@
 """Save, load, analyze and visualize CSMs."""
 
 from .utilities import *
+from .utilities import _half_cell
 
 __all__ = ["decompose_cryst", "csm_to_cryst", "cryst_to_csm", "csm_distance", "primitive_shuffle",
             "orient_matrix", "rot_usp", "miller_to_vec", "deviation_angle", "visualize_slmlist", "visualize_pctlist",
@@ -108,7 +109,7 @@ def csm_to_cryst(crystA: Cryst, crystB: Cryst, slm: SLM, p: NDArray[np.int32], k
     elif orientation == 'norot':
         return crystA_sup, (cB.T, speciesB[p], (pB_sup[:,p] + ks).T)
     elif orientation == 'uspfixed':
-        rH = rot_usp(deformation_gradient(crystA_sup, crystB_sup, slm))
+        rH = rot_usp(deformation_gradient(crystA, crystB, slm))
         return crystA_sup, ((rH @ cB).T, speciesB[p], (pB_sup[:,p] + ks).T), ((rH.T @ cB).T, speciesB[p], (pB_sup[:,p] + ks).T)
     else: raise ValueError("'deformation' must be 'norot' or 'uspfixed'.")
 
@@ -203,9 +204,10 @@ def csm_distance(crystA, crystB, slm, p, ks, weight_func=None, l=2.0, min_t0=Tru
 
 def _is_translation_element(t, pA, pB, p, ks):
     # since pA -> pB[:,p] + ks, we expect pA[:,pAt] + ksAt -> pB[:,p[pAt]] + ks[:,pAt] + ksAt == pB[:,pBt[p]] + ks + ksBt
-    pAt = np.nonzero(((pA.reshape(3,1,-1) + t.reshape(3,1,1) - pA.reshape(3,-1,1)).round(7) % 1.0 == 0).all(axis=0))[1]
+    # Row i gives the atom j such that pA[:,i] + t == pA[:,j] + ksAt[:,i].
+    pAt = np.nonzero(((pA.reshape(3,-1,1) + t.reshape(3,1,1) - pA.reshape(3,1,-1)).round(7) % 1.0 == 0).all(axis=0))[1]
     ksAt = (pA + t.reshape(3,1) - pA[:,pAt]).round().astype(int)
-    pBt = np.nonzero(((pB.reshape(3,1,-1) + t.reshape(3,1,1) - pB.reshape(3,-1,1)).round(7) % 1.0 == 0).all(axis=0))[1]
+    pBt = np.nonzero(((pB.reshape(3,-1,1) + t.reshape(3,1,1) - pB.reshape(3,1,-1)).round(7) % 1.0 == 0).all(axis=0))[1]
     ksBt = (pB[:,p] + t.reshape(3,1) - pB[:,pBt[p]]).round().astype(int)
     return (p[pAt] == pBt[p]).all() and (ks[:,pAt] + ksAt == ks + ksBt).all()
 
@@ -672,8 +674,71 @@ def save_csv(filename, table):
     np.savetxt(filename, data / np.array([unit[h] for h in header]).reshape(1,-1), fmt=','.join(formatting[h] for h in header), header=','.join(text[h] for h in header))
     return
 
+def _change_cell_indices(species, m0, m):
+    """Return a, d such that x_old[i] = x_new[a[i]] + d[i] in the new basis."""
+    # Write each old primitive-cell translation as v_new + m @ shift.
+    v = int_vec_inside(m0)
+    det = v.shape[1]
+    adj = (det * la.inv(m)).round().astype(int)
+    shift = (adj @ v) // det
+    v_new = v - m @ shift
+
+    # int_vec_inside lists copies in lexicographic order. Then both cells
+    # sort atoms stably by species, just as in create_common_supercell.
+    new_copy = np.argsort(np.lexsort(v_new[::-1]))
+    order = np.argsort(np.tile(species, det), kind='stable')
+    copy, atom = np.divmod(order, len(species))
+    a = np.argsort(order)[new_copy[copy] * len(species) + atom]
+    return a, shift.T[copy]
+
+def _npz_pcts(crystA, crystB, slmlist, slm_ind, pct_arrs, q_file=None, to_file=False):
+    """Convert PCTs in place between the file basis and the current LLL basis."""
+    if len(slmlist) == 0: return np.empty((0,3,3), dtype=int)
+    # Each arr_mu follows slm_ind with other multiplicities skipped.
+    rows = [[] for slm in slmlist]
+    count = [0] * len(pct_arrs)
+    mulist = imt_multiplicity(crystA, crystB, slmlist)
+    for i in slm_ind:
+        mu = mulist[i]
+        rows[i].append(count[mu])
+        count[mu] += 1
+
+    # Unversioned archives use the old basis. Keep writing that basis so
+    # that 2.1.4 can also read new archives, and record it explicitly.
+    legacy = q_file is None
+    if legacy:
+        q_file = np.empty((len(slmlist),3,3), dtype=int)
+    elif (q_file.shape != (len(slmlist),3,3) or not np.issubdtype(q_file.dtype, np.integer)
+          or not (la.det(q_file).round() == 1).all()):
+        raise ValueError("Invalid supercell basis in the NPZ archive.")
+
+    for i, slm in enumerate(slmlist):
+        c = _half_cell(crystA, crystB, slm)
+        if legacy: q_file[i] = lll_reduce(c, legacy=True)[1]
+        if not rows[i]: continue
+        q_src, q_dst = q_file[i], lll_reduce(c)[1]
+        if np.array_equal(q_src, q_dst): continue
+        if to_file: q_src, q_dst = q_dst, q_src
+
+        # Transform both the atom indices and their lattice-vector offsets.
+        hA, hB, q = slm
+        a, dA = _change_cell_indices(crystA[1], hA @ q_src, hA @ q_dst)
+        b, dB = _change_cell_indices(crystB[1], hB @ q @ q_src, hB @ q @ q_dst)
+        t = (la.inv(q_dst) @ q_src).round().astype(int)
+        arr = pct_arrs[mulist[i]]
+        old = arr[rows[i]]
+        p = old[:,:,0]
+        new = np.empty_like(old)
+        new[:,a,0] = b[p]
+        new[:,a,1:] = old[:,:,1:] @ t.T + dB[p] - dA
+        arr[rows[i]] = new
+    return q_file
+
 def save_npz(filename, crystA, crystB, slmlist, slm_ind, pct_arrs, table):
     """Save CSM data and metadata to a `.npz` archive.
+
+    The archive records `crystmatch_version` and the basis `q_sup` for each SLM.
+    On disk, PCTs use the 2.1.4 basis for compatibility with older readers.
 
     Parameters
     ----------
@@ -694,13 +759,20 @@ def save_npz(filename, crystA, crystB, slmlist, slm_ind, pct_arrs, table):
     -------
     None
     """
+    from . import __version__
     metadata = np.array([table.header, crystA, crystB], dtype=object)
     if not pct_arrs[0] == NPZ_ARR_COMMENT: raise ValueError("The first element of 'pct_arrs' should be a placeholder.")
-    np.savez(filename, *pct_arrs, metadata=metadata, slmlist=slmlist, slm_ind=slm_ind, table=table.data)
+    pct_arrs = [pct_arrs[0]] + [arr.copy() for arr in pct_arrs[1:]]
+    q_file = _npz_pcts(crystA, crystB, slmlist, slm_ind, pct_arrs, to_file=True)
+    np.savez(filename, *pct_arrs, metadata=metadata, slmlist=slmlist, slm_ind=slm_ind, table=table.data,
+             crystmatch_version=__version__, q_sup=q_file)
     return
 
 def load_npz(filename, verbose=True):
     """Load CSM data and metadata from a `.npz` archive.
+
+    Convert PCTs to the current basis. For unversioned archives (through
+    2.1.4), reconstruct the file basis with the legacy LLL algorithm.
 
     Parameters
     ----------
@@ -724,13 +796,16 @@ def load_npz(filename, verbose=True):
     table : Table
         A summary table loaded from the archive.
     """
-    npz = np.load(filename, allow_pickle=True)
-    header, crystA, crystB = npz['metadata']
-    slmlist = npz['slmlist']
-    slm_ind = npz['slm_ind']
-    max_mu = len([f for f in npz.files if f.startswith('arr_')]) - 1
-    pct_arrs = [npz[f'arr_{i}'] for i in range(max_mu+1)]
-    data = npz['table']
+    with np.load(filename, allow_pickle=True) as npz:
+        header, crystA, crystB = npz['metadata']
+        slmlist = npz['slmlist']
+        slm_ind = npz['slm_ind']
+        max_mu = len([f for f in npz.files if f.startswith('arr_')]) - 1
+        pct_arrs = [npz[f'arr_{i}'] for i in range(max_mu+1)]
+        data = npz['table']
+        version = npz['crystmatch_version'].item() if 'crystmatch_version' in npz else None
+        q_file = npz['q_sup'] if version else None
+    _npz_pcts(crystA, crystB, slmlist, slm_ind, pct_arrs, q_file)
     if verbose:
         print(f"A total of {len(slmlist)} distinct SLMs and {len(slm_ind)} CSMs are loaded from {filename}.")
         print(f"\tμ   {' '.join(f'{mu:5d}' for mu in range(1,max_mu+1))}")

@@ -72,11 +72,14 @@ def load_poscar(
     with open(filename, mode='r') as f:
         f.readline()
         if verbose: print(f"Loading crystal structure from file '{filename}' ...")
-        a = np.array(f.readline()[:-1], dtype=float)
+        a = float(f.readline())
         lattice = np.zeros((3,3), dtype=float)
         for i in range(3):
             lattice[i,:] = np.array(f.readline().split(), dtype=float)
-        if la.det(lattice) < 0: lattice[2,:] = - lattice[2,:]
+        det = la.det(lattice)
+        if not np.isfinite(a) or a == 0 or det == 0: raise ValueError("Invalid POSCAR scale or lattice.")
+        if a < 0: a = (-a / abs(det)) ** (1/3)       # target volume
+        if det < 0: lattice[2,:] = -lattice[2,:]
         lattice = a * lattice
         sp_name = f.readline().split()
         sp_counts = np.array(f.readline().split(), dtype=int)
@@ -86,14 +89,17 @@ def load_poscar(
         species = np.array(species, dtype=str)
         unit = ''
         while not unit.startswith(('D','d','C','c','K','k')):
-            unit = f.readline().strip()
+            unit = f.readline()
+            if not unit: raise ValueError("Missing coordinate mode in POSCAR.")
+            unit = unit.strip()
         z = sp_counts.sum()
         positions = np.zeros((z,3), dtype=float)
         for i in range(z):
             if unit.startswith(('D','d')):
                 positions[i,:] = np.array(f.readline().split()[:3], dtype=float)
             elif unit.startswith(('C','c','K','k')):
-                positions[i,:] = np.dot(la.inv(lattice.transpose()), np.array(f.readline().split()[:3], dtype=float))
+                positions[i,:] = np.dot(la.inv(lattice.transpose()), a * np.array(f.readline().split()[:3], dtype=float))
+        if det < 0 and unit.startswith(('D','d')): positions[:,2] *= -1
     indsort = np.argsort(species, stable=True)
     cryst = (lattice, species[indsort], positions[indsort])
 
@@ -313,6 +319,11 @@ def check_stoichiometry(
     if not (ctB.sum() * ctA == ctA.sum() * ctB).all(): raise ValueError("Stoichiometric ratios are not the same!")
     return
 
+def _half_cell(crystA, crystB, slm):
+    """Half-distorted supercell before lattice reduction."""
+    _, sigma, vT = la.svd(deformation_gradient(crystA, crystB, slm))
+    return vT.T @ np.diag(sigma ** 0.5) @ vT @ crystA[0].T @ slm[0]
+
 def create_common_supercell(
     crystA: Cryst,
     crystB: Cryst,
@@ -351,8 +362,7 @@ def create_common_supercell(
     
     # Determining the supercell geometries from the SLM.
     hA, hB, q = slm
-    u, sigma, vT = la.svd(deformation_gradient(crystA, crystB, slm))
-    c_sup_half, q_sup = lll_reduce(vT.T @ np.diag(sigma ** 0.5) @ vT @ cA @ hA)         # The half-distorted supercell.
+    c_sup_half, q_sup = lll_reduce(_half_cell(crystA, crystB, slm))
     mA = hA @ q_sup
     mB = hB @ q @ q_sup
     cA_sup = cA @ mA
@@ -537,7 +547,7 @@ def get_pure_rotation(
 def _mul_xor_hash(arr, init=65537, k=37):
     # This function is provided by @norok2 on StackOverflow: https://stackoverflow.com/a/66674679.
     result = init
-    for x in arr.view(np.uint64):
+    for x in arr:
         result = (result * k) ^ x
     return result
 
@@ -547,7 +557,7 @@ def setdiff2d(
     arr2: NDArray[np.int32]
 ) -> NDArray[np.int32]:
     """Find the set difference of two 2D integer arrays, `arr1` and `arr2`.
-    This function is provided by @norok2 on StackOverflow: https://stackoverflow.com/a/66674679.
+    Adapted from @norok2 on StackOverflow: https://stackoverflow.com/a/66674679.
     
     Parameters
     ----------
@@ -561,20 +571,25 @@ def setdiff2d(
     result : (Q, M) array of ints
         The set difference of `arr1` and `arr2`.
     """
-    delta = {_mul_xor_hash(arr2[0])}
-    for i in range(1, arr2.shape[0]):
-        delta.add(_mul_xor_hash(arr2[i]))
-    n = 0
-    for i in range(arr1.shape[0]):
-        if _mul_xor_hash(arr1[i]) not in delta:
-            n += 1
-    result = np.empty((n, arr1.shape[-1]), dtype=arr1.dtype)
-    j = 0
-    for i in range(arr1.shape[0]):
-        if _mul_xor_hash(arr1[i]) not in delta:
-            result[j] = arr1[i]
-            j += 1
-    return result
+    if len(arr2) == 0: return arr1.copy()
+    # Rows sharing a hash form a linked list. Compare the actual rows on a hit.
+    head = {_mul_xor_hash(arr2[0]): 0}
+    prev = np.full(len(arr2), -1, dtype=np.int64)
+    for i in range(1, len(arr2)):
+        h = _mul_xor_hash(arr2[i])
+        if h in head: prev[i] = head[h]
+        head[h] = i
+    keep = np.ones(len(arr1), dtype=np.bool_)
+    for i in range(len(arr1)):
+        h = _mul_xor_hash(arr1[i])
+        if h not in head: continue
+        j = head[h]
+        while j >= 0:
+            if np.array_equal(arr1[i], arr2[j]):
+                keep[i] = False
+                break
+            j = prev[j]
+    return arr1[keep]
 
 def int_vec_inside(c: NDArray[np.int32]) -> NDArray[np.int64]:
     """Integer vectors inside the cell `c @ [0, 1)^3` whose elements are integers.
@@ -732,7 +747,8 @@ def _gram_schmidt(c: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def lll_reduce(
     c: NDArray[np.float64],
-    delta: float = 0.75
+    delta: float = 0.75,
+    *, legacy: bool = False
 ) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
     """Return the LLL-reduced cell `cc` and the unimodular matrix `q` such that `cc = c @ q`
 
@@ -742,6 +758,8 @@ def lll_reduce(
         The cell to be reduced, whose columns are cell vectors.
     delta : float, optional
         The parameter for the LLL algorithm.
+    legacy : bool, optional
+        Reproduce the basis used in Crystmatch 2.1.4 archives.
     
     Returns
     -------
@@ -750,7 +768,7 @@ def lll_reduce(
     q : (3, 3) array of ints
         The unimodular matrix satisfying `cc = c @ q`.
     """
-    cc = c.copy()
+    cc = np.array(c, dtype=float, copy=True)
     n = cc.shape[1]
     k = 1
     _, mu, norm2 = _gram_schmidt(cc)
@@ -760,6 +778,7 @@ def lll_reduce(
             q = round(mu[k,j])
             if abs(q) > 0:
                 cc[:,k] -= q * cc[:,j]
+                if not legacy: mu[k,:j] -= q * mu[j,:j]
         _, mu, norm2 = _gram_schmidt(cc)
 
         if norm2[k] >= (delta - mu[k,k-1] ** 2) * norm2[k-1]:

@@ -17,6 +17,7 @@
 
 """Enumerate SLMs and CSMs."""
 
+from itertools import product
 from .utilities import *
 
 __all__ = ["strain_energy_func", "standardize_imt", "enumerate_imt", "optimize_pct", "optimize_pct_fixed",
@@ -27,7 +28,6 @@ np.set_printoptions(suppress=True)
 Constraint = namedtuple("Constraint", ["enforce", "prevent"])
 IMPOSSIBLE_DISTANCE = 1e10
 DELTA_K = np.mgrid[-1:1,-1:1,-1:1].reshape(3,1,1,-1)
-NEIGHBOR_K = np.mgrid[-1:2,-1:2,-1:2].reshape(3,-1).T[np.arange(27)!=13]
 
 def _sigma_weight(sigma: NDArray[np.float64]) -> NDArray[np.float64]:
     """Return the weight of a given (3,) array of singular values, which is proportional to the standard measure on R^9 
@@ -174,6 +174,9 @@ def enumerate_imt(
     if verbose >= 1: progress_bar.close()
     return np.array(slmlist, dtype=int)
 
+class _NoAssignment(ValueError):
+    """A valid Murty node with no feasible permutation."""
+
 def _punishment_matrix(z, prevent, l=2.0):
     """The punishment matrix for the given permutation constraint.
     """
@@ -212,24 +215,35 @@ def optimize_pct_fixed(
     Returns
     -------
     d_hat : float
-        The least shuffle distance, or `IMPOSSIBLE_DISTANCE` if no assignment
-        satisfies the constraint.
-    p : (Z, ) array of ints or None
-        The permutation part of the PCT with the least shuffle distance. Returns
-        None if the constraint is infeasible.
-    ks : (3, Z) array of ints or None
+        The least shuffle distance.
+    p : (Z, ) array of ints
+        The permutation part of the PCT with the least shuffle distance.
+    ks : (3, Z) array of ints
         The class-wise translation part of the PCT with the least shuffle distance.
-        Returns None if the constraint is infeasible.
+
+    Raises
+    ------
+    ValueError
+        If the constraint is invalid or no species-preserving permutation satisfies it.
     """
     z = len(species)
-    if not (pA.shape[1] == z and pB.shape[1] == z): raise ValueError("Atom numbers do not match.")
+    if pA.shape != (3,z) or pB.shape != (3,z): raise ValueError("Atom numbers do not match.")
+    for i, j in constraint.enforce | constraint.prevent:
+        if any(not isinstance(k, (int, np.integer)) or isinstance(k, bool) or not 0 <= k < z for k in (i,j)):
+            raise ValueError("Constraint indices must be integers between 0 and Z-1.")
+    if constraint.enforce & constraint.prevent: raise ValueError("An assignment cannot be both enforced and forbidden.")
     weights = [weight_func[s] for s in species] if weight_func else None
     
     p = np.ones(z, dtype=int) * z
     where_kij = np.ones((z,z), dtype=int) * z
     enforce = np.array(list(constraint.enforce), dtype=int).reshape(-1,2)
     if enforce.shape[0] > 0:
-        p[enforce[:,0]] = enforce[:,1]
+        rows, cols = enforce.T
+        if len(set(rows)) != len(rows) or len(set(cols)) != len(cols):
+            raise ValueError("Enforced assignments must be one-to-one.")
+        if (species[rows] != species[cols]).any():
+            raise ValueError("Enforced assignments must preserve atomic species.")
+        p[rows] = cols
         diff_frac = (pB[:,enforce[:,1]] - pA[:,enforce[:,0]]).reshape(3,-1,1) % 1.0 + DELTA_K.reshape(3,1,8)
         norm_square = np.sum(np.tensordot(c, diff_frac, axes=(1,0))**2, axis=0)
         where_kij[enforce[:,0], enforce[:,1]] = np.argmin(norm_square, axis=1)
@@ -248,7 +262,7 @@ def optimize_pct_fixed(
         cost_matrix = np.min(norm_square, axis=2) ** (l/2) + punish[np.ix_(row_ind, col_ind)]
         result = linear_sum_assignment(cost_matrix)[1]
         if cost_matrix[np.arange(zz),result].sum() >= IMPOSSIBLE_DISTANCE**l:         # all assignments of species s are prevented
-            return IMPOSSIBLE_DISTANCE, None, None
+            raise _NoAssignment("No permutation satisfies the assignment constraints.")
         p[row_ind] = np.nonzero(col_ind)[0][result]
         
     ks = (-np.floor(pB[:,p] - pA) + DELTA_K[:,0,0,where_kij[np.arange(z),p]]).round().astype(int)
@@ -264,7 +278,6 @@ def optimize_pct_local(c, species, pA, pB, t, constraint=Constraint(set(),set())
     while True:
         n_iter += 1
         dh, p, ks = optimize_pct_fixed(c, species, pA, pB+t0, constraint=constraint, weight_func=weight_func, l=l)
-        if dh >= IMPOSSIBLE_DISTANCE: return IMPOSSIBLE_DISTANCE, None, None, None
         d, t0 = pct_distance(c, pA, pB, p, ks, weights=weights, l=l, return_t0=True)
         if dh - d < 1e-4: break
         if n_iter > 100: raise RecursionError("PCT optimization failed to converge. Please report this bug to wfc@pku.edu.cn.")
@@ -326,8 +339,8 @@ def pct_fill(crystA, crystB, slm, max_d, p, ks0=None, weight_func=None, l=2.0, w
     p : (Z, ) array of ints
         The fixed permutation part of the PCT.
     ks0 : (3, Z) array of ints, optional
-        A known valid class-wise translation to seed the flood fill. If None, one is
-        obtained by `optimize_ct`.
+        A known valid translation. Fix the first column to that of `ks0`, or
+        to zero if omitted, to remove the common integer translation.
     weight_func : dict, optional
         The weight function, with keys as atomic species. If None, all atoms have the same weight.
     l : float, optional
@@ -341,52 +354,68 @@ def pct_fill(crystA, crystB, slm, max_d, p, ks0=None, weight_func=None, l=2.0, w
         All class-wise translations `ks` such that the PCT `(p, ks)` has shuffle
         distance not larger than `max_d`.
     """
-    z = p.shape[0]
-    if z == 1: return np.array([ks0], dtype=int)
-    
-    crystA_sup, crystB_sup, c_sup_half, _, _ = create_common_supercell(crystA, crystB, slm)
+    crystA_sup, crystB_sup, c, _, _ = create_common_supercell(crystA, crystB, slm)
     species = crystA_sup[1]
-    if not (crystB_sup[1][p] == species).all(): raise ValueError("Permuation does not preserve atom species.")
-    vs = (crystB_sup[2].T[:,p] - crystA_sup[2].T).reshape(1,3,z)
-    weights = [weight_func[s] for s in species] if weight_func else None
-    if np.allclose(l, 2.0, atol=1e-6):
-        def dl(ks):
-            return np.average(la.norm(c_sup_half @ (vs + ks - np.average(vs + ks, axis=2, weights=weights, keepdims=True)), axis=1) ** l, axis=1, weights=weights)
-    else:
-        def dl(ks):
-            t0 = minimize(lambda t: np.average(la.norm(c_sup_half @ (vs + ks - t.reshape(-1,3,1)), axis=1) ** l, axis=1, weights=weights).sum(),
-                            np.average(vs + ks, axis=2, weights=weights).reshape(-1), method='SLSQP', options={'disp': False}).x.reshape(-1,3,1)
-            return np.average(la.norm(c_sup_half @ (vs + ks - t0), axis=1) ** l, axis=1, weights=weights)
-    if ks0 is None:
-        d0, ks0, _ = optimize_ct(crystA, crystB, slm, p, weight_func=weight_func, l=l)
-    else: d0 = dl(ks0.reshape(1,3,z)) ** (1/l)
-    if d0 > max_d: raise ValueError("The shuffle distance of the given PCT already exceeds max_d.")
+    z = len(species)
+    p = np.asarray(p)
+    if not z or p.shape != (z,) or p.dtype.kind not in 'iu' or not np.array_equal(np.sort(p), np.arange(z)):
+        raise ValueError("'p' must be a permutation of the integers from 0 to Z-1.")
+    if not (crystB_sup[1][p] == species).all(): raise ValueError("Permutation does not preserve atomic species.")
+    if not np.isfinite(max_d) or max_d < 0: raise ValueError("'max_d' must be finite and nonnegative.")
+    if not np.isfinite(l) or l < 1: raise ValueError("The norm must be finite and at least 1.")
+    weights = np.array([weight_func[s] for s in species], dtype=float) if weight_func is not None else np.ones(z)
+    if not np.isfinite(weights).all() or (weights <= 0).any(): raise ValueError("Atomic weights must be finite and positive.")
+    weights /= weights.sum()
 
-    # flood-filling ks
-    dks = []
-    for i in range(z):
-        if z == 2 and i == 0: continue
-        dk = np.zeros((3,z), dtype=int)
-        for nk in NEIGHBOR_K:
-            if i == 0: dk[:,1:] = -nk.reshape(3,1)
-            else: dk[:,i] = nk
-            dks.append(dk.copy())
-    dks = np.array(dks, dtype=int)
+    pA, pB = crystA_sup[2].T, crystB_sup[2].T
+    vs = pB[:,p] - pA
+    ks = np.zeros((3,z), dtype=int)
+    tol = 1e-12 * max(1, max_d)
+    if ks0 is not None:
+        ks0 = np.asarray(ks0)
+        if ks0.shape != (3,z) or ks0.dtype.kind not in 'iu': raise ValueError("'ks0' must be a (3,Z) integer array.")
+        if pct_distance(c, pA, pB, p, ks0, weights=weights, l=l) > max_d + tol:
+            raise ValueError("The shuffle distance of the given PCT already exceeds max_d.")
+        ks[:,0] = ks0[:,0]
 
-    valid = np.array([ks0], dtype=int)
-    visited = np.array([ks0], dtype=int)
-    queue = ks0.reshape(1,3,z) + dks
-    while queue.shape[0] > 0:
-        visited = np.concatenate([visited, queue], axis=0)
-        is_valid = dl(queue) <= max_d ** l
-        new_valid = queue[is_valid,:,:]
-        valid = np.concatenate([valid, new_valid], axis=0)
-        if len(valid) > warning_threshold:
-            print(f"\nWarning: Already filled {len(valid)} PCTs, which exceeds 'alarm_threshold'. We suggest you to use a smaller 'max_d'.")
-            warning_threshold *= 4
-        queue = np.unique((new_valid.reshape(-1,1,3,z) + dks.reshape(1,-1,3,z)).reshape(-1,3,z), axis=0)
-        queue = setdiff2d(queue.reshape(-1,3*z), visited.reshape(-1,3*z)).reshape(-1,3,z)
-    return valid
+    # A bound on the weighted l-norm also bounds the RMSD. For l < 2
+    # the largest possible ratio is reached at the least weighted atom.
+    limit = (max_d + tol) ** 2
+    if l < 2: limit *= weights.min() ** (1 - 2/l)
+    inv_norm = la.norm(la.inv(c), axis=1)
+    valid = []
+
+    def extend(i, W, mean, S):
+        # W, mean and S are the weight, fractional mean and Cartesian
+        # weighted sum of squared deviations of atoms 0, ..., i-1.
+        nonlocal warning_threshold
+        if i == z:
+            if l != 2 and pct_distance(c, pA, pB, p, ks, weights=weights, l=l) > max_d + tol: return
+            if ks0 is not None and np.array_equal(ks, ks0): valid.insert(0, ks.copy())
+            else: valid.append(ks.copy())
+            if len(valid) > warning_threshold:
+                print(f"\nWarning: Already filled {len(valid)} PCTs. Consider a smaller 'max_d'.")
+                warning_threshold *= 4
+            return
+
+        # Adding atom i increases S by W*w/(W+w) times the squared distance
+        # to the previous mean. Bound each fractional component of that ball.
+        w = weights[i]
+        factor = W * w / (W + w)
+        center = mean - vs[:,i]
+        radius = np.sqrt((limit - S) / factor) * inv_norm
+        lo = np.ceil(center - radius - 1e-12).astype(int)
+        hi = np.floor(center + radius + 1e-12).astype(int)
+        for k in product(*(range(a,b+1) for a,b in zip(lo,hi))):
+            delta = k - center
+            r = c @ delta
+            S1 = S + factor * (r @ r)
+            if S1 > limit: continue
+            ks[:,i] = k
+            extend(i+1, W+w, mean + w/(W+w) * delta, S1)
+
+    extend(1, weights[0], vs[:,0] + ks[:,0], 0.)
+    return np.array(valid, dtype=int).reshape(-1,3,z)
 
 def is_compatible(p, constraint):
     """
@@ -512,7 +541,10 @@ def enumerate_pct(crystA, crystB, slm, max_d, weight_func=None, l=2.0, t_grid=16
                 break
         if not split:
             for t in sobol3.random(t_grid) @ f.T:
-                d, p, ks, _ = optimize_pct_local(c_sup_half, species, pA_sup, pB_sup, t, constraint=node, weight_func=weight_func, l=l)
+                try:
+                    d, p, ks, _ = optimize_pct_local(c_sup_half, species, pA_sup, pB_sup, t, constraint=node, weight_func=weight_func, l=l)
+                except _NoAssignment:
+                    break       # This Murty branch is empty for every overall translation.
                 if d <= max_d:
                     bottom_pcts.append(zip_pct(p, ks))
                     for new_node in murty_split(node, p):
@@ -521,7 +553,7 @@ def enumerate_pct(crystA, crystB, slm, max_d, weight_func=None, l=2.0, t_grid=16
                     if non_cong:
                         for p_cong in cong_permutations(p, crystA, crystB, slm):
                             split_stack.append(p_cong)
-                if d <= max_d or d >= IMPOSSIBLE_DISTANCE: break
+                    break
         if verbose >= 1:
             prob_solved += 1
             progress_bar.total = prob_total

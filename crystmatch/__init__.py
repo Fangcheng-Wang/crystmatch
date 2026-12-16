@@ -26,7 +26,7 @@ from .enumeration import *
 from .analysis import *
 
 __name__ = "crystmatch"
-__version__ = "2.1.4"
+__version__ = "2.2.0"
 __author__ = "Fang-Cheng Wang"
 __email__ = "wfc@pku.edu.cn"
 __description__ = "Enumerating and analyzing crystal-structure matches for solid-solid phase transitions."
@@ -116,6 +116,9 @@ def main():
     if args.read is not None and len(set([int(i) for i in args.read[1:]])) != len(args.read[1:]):
         raise ValueError("Duplicate indices in --read.")
     
+    if args.all is not None and (not np.isfinite(args.all) or args.all < 0):
+        raise ValueError("MAX_D must be finite and nonnegative.")
+
     # check if --fix-integer is properly used
     if args.fix_integer:
         if not ((mode == 'direct' and args.all is None) or (mode == 'interpolate' and args.all is None)):
@@ -207,19 +210,17 @@ def main():
         print(save_poscar(None, crystA, crystname="\nPrimitive cell of the initial structure (in POSCAR format):"))
         print(save_poscar(None, crystB, crystname="\nPrimitive cell of the final structure (in POSCAR format):"))
         print('\n', end='')
-        max_mu = imt_multiplicity(crystA, crystB, slmlist[slm_ind]).max()
+        max_mu = imt_multiplicity(crystA, crystB, slmlist).max(initial=0)
         zlcm = np.lcm(len(crystA[1]), len(crystB[1]))
         header = table.header
         data = table.data
         
         if len(args.read) > 1:
             indices = np.array([int(i) for i in args.read[1:]], dtype=int)
-            valid = indices < len(slm_ind)
-            if not valid.all():
-                print(f"Warning: Indices out of range (> {len(slm_ind)-1:d}) will be ignored.")
-                indices = indices[valid]
+            if (indices < 0).any() or (indices >= len(slm_ind)).any():
+                raise ValueError(f"CSM indices must satisfy 0 <= index < {len(slm_ind):d}.")
             print(f"Reading CSMs with indices:", end='')
-            max_mu = imt_multiplicity(crystA, crystB, slmlist[slm_ind[indices]]).max()
+            max_mu = imt_multiplicity(crystA, crystB, slmlist[slm_ind[indices]]).max(initial=0)
             slmlist_temp = np.array([], dtype=int).reshape(0,3,3,3)
             slm_ind_temp = []
             pct_arrs_temp = [NPZ_ARR_COMMENT] + [np.array([], dtype=int).reshape(0, mu * zlcm, 4) for mu in range(1, max_mu + 1)]
@@ -522,8 +523,7 @@ def main():
         makedirs(direxport)
         for i in range(len(slm_ind)):
             slm, p, ks = unzip_csm(i, crystA, crystB, slmlist, slm_ind, pct_arrs)
-            if mode == 'read' and len(args.read) > 1: ind = indices[i]
-            else: ind = i
+            ind = int(data[i,header.index('csm_id')])
             makedirs(f"{direxport}{sep}CSM_{ind:d}")
             if args.poscar == 'norot' or args.xdatcar == 'norot':
                 crystA_csm, crystB_csm_norot = csm_to_cryst(crystA, crystB, slm, p, ks, orientation='norot', use_medium_cell=args.mediumcell,
@@ -546,7 +546,7 @@ def main():
     
     # create scatter plot
 
-    if args.scatter:
+    if args.scatter and len(slm_ind):
         visualize_slmlist(unique_filename("Creating scatter plot in", f"SCATTER-{jobname}.pdf"), data[:,header.index('rmss' if strain == rmss else 'w')],
                             data[:,header.index('d')], data[:,header.index('mu')].round().astype(int),
                             cbarlabel=f"Multiplicity (× {zlcm:.0f} atoms)")
@@ -564,9 +564,10 @@ def main():
     if args.interact is not None:
         for i in range(len(slm_ind)):
             slm, p, ks = unzip_csm(i, crystA, crystB, slmlist, slm_ind, pct_arrs)
-            print(f"Displaying the CSM with csm_id = {indices[i] if (mode == 'read' and len(args.read) > 1) else i} ...")
+            ind = int(data[i,header.index('csm_id')])
+            print(f"Displaying the CSM with csm_id = {ind} ...")
             visualize_csm(crystA, crystB, slm, p, ks, weight_func=weight_func, tol=tol, cluster_size=args.interact, label = 
-                            f"csm_id = {indices[i] if (mode == 'read' and len(args.read) > 1) else i}, "
+                            f"csm_id = {ind}, "
                             + f"μ = {imt_multiplicity(crystA, crystB, slm):d}, "
                             + f"RMSS = {100 * rmss(deformation_gradient(crystA, crystB, slm)):.2f}%, "
                             + f"d = {csm_distance(crystA, crystB, slm, p, ks, weight_func=weight_func, l=ell):.3f}Å")
