@@ -141,8 +141,9 @@ crystmatch [--help] [--version]
            [--read CSMLIST [IND1 IND2 ...]]
            [--direct POSCAR_I POSCAR_F] [--fix-integer]
            [--interpolate POSCAR_I POSCAR_F N_IMAGES]
+           [--polish N_IMAGES]
            [--all MAX_D]
-           [--l ELL]
+           [-l ELL]
            [--interact [SIZE]]
            [--poscar [ASSUM]] [--xdatcar [ASSUM]] [--mediumcell]
            [--orientation ASSUM]
@@ -172,17 +173,17 @@ If you are not familiar with `crystmatch`, we recommend you first read the [tuto
     Directly read a single CSM from a pair of POSCAR files `POSCAR_I` and `POSCAR_F`. The CSM is determined such that each cell vector or atomic position in `POSCAR_I` is mapped to the corresponding one (with the same row index) in `POSCAR_F`. **Make sure that the cell vectors and atomic positions in `POSCAR_I` and `POSCAR_F` are ordered as you expect.**
 
     !!! warning "Caveat"
-        When writing the POSCAR, some softwares (e.g. [VASP](https://www.vasp.at/)) may add or subtract integers (cell vectors) to the fractional (cartesian) coordinates of the atoms to make them within the cell, thus altering the CSM. To avoid this issue, `crystmatch` will add and subtract integers to the fractional coordinates to restore the original CSM. If you do not want to do this, use the `--fix-integer` option described below.
+        When writing the POSCAR, some softwares (e.g. [VASP](https://www.vasp.at/)) may add or subtract integers (cell vectors) to the fractional (cartesian) coordinates of the atoms to make them within the cell, thus altering the CSM. To avoid this issue, `crystmatch` will add and subtract integers to the fractional coordinates to minimize the shuffle distance. If you do not want to do this, use the `--fix-integer` option described below.
 
 - `-I POSCAR_I POSCAR_F N_IMAGES`, `--interpolate POSCAR_I POSCAR_F N_IMAGES`
     
-    Create `IMAGES` interpolated structures between `POSCAR_I` and `POSCAR_F` when using `--direct`, similar to `nebmake.pl` provided by [VTST scripts](https://theory.cm.utexas.edu/vtsttools/scripts.html). The interpolated structures can be used for subsequent NEB calculations.
+    Create `N_IMAGES` interpolated structures between `POSCAR_I` and `POSCAR_F`, similar to `nebmake.pl` provided by [VTST scripts](https://theory.cm.utexas.edu/vtsttools/scripts.html). The interpolated structures can be used for subsequent NEB calculations.
 
     !!! danger "Important"
         The original `nebmake.pl` does not preserve the CSM between `POSCAR_I` and `POSCAR_F`. Specifically, it will first reduce each fractional coordinate to `[0,1)` and then interpolate the reduced coordinates. This may lead to unexpected CSMs and thus incorrect transition paths as well as energy barriers. Therefore, we always recommend generating interpolated structures using
         
         ```
-        crystmatch -I POSCAR_I POSCAR_F N_IMAGES
+        crystmatch -I POSCAR_I POSCAR_F N_IMAGES --fix-integer
         ```
 
 - `-P N_IMAGES`, `--polish N_IMAGES`
@@ -232,7 +233,7 @@ If you are not familiar with `crystmatch`, we recommend you first read the [tuto
 
 - `-x [ASSUM]`, `--xdatcar [ASSUM]`
 
-    Export each CSM as an XDATCAR file with 50 frames, similar to `--poscar`.
+    Export each CSM as an XDATCAR file with 52 frames, similar to `--poscar`.
 
 - `-m`, `--mediumcell`
 

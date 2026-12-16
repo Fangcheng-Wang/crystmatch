@@ -152,7 +152,7 @@ Here, `CSMLIST-m2s0.4.npz` contains all information of the enumerated CSMs and S
 ```python
 # ./SUMMARY-m2s0.4.csv
 
-# csm_id,  slm_id,      mu,  period,  rmss/%,  rmsd/Å
+# csm_id,  slm_id,       μ,  period,  RMSS/%,  RMSD/Å
        0,       0,       1,       4,   21.28,  0.4788
        1,       1,       1,       4,   26.20,  0.6833
        2,       2,       1,       4,   30.47,  0.4884
@@ -177,9 +177,9 @@ The following files will be created in the current directory:
 
 ```powershell
 ./
-├── CSMLIST-m2s0.4d1.8.npz     # stores the enumerated CSMs and metadata
-├── SUMMARY-m2s0.4d1.8.csv     # lists the multiplicity, RMSS, and RMSD
-└── SCATTER-m2s0.4d1.8.pdf     # shows the RMSD-RMSS distribution of the CSMs
+├── CSMLIST-m2s0.4d1.80.npz    # stores the enumerated CSMs and metadata
+├── SUMMARY-m2s0.4d1.80.csv    # lists the multiplicity, RMSS, and RMSD
+└── SCATTER-m2s0.4d1.80.pdf    # shows the RMSD-RMSS distribution of the CSMs
 ```
 
 !!! warning "Caveat"
@@ -248,7 +248,7 @@ crystmatch --interpolate POSCAR_I POSCAR_F 3
     
     ```
     cd EXPORT-direct/CSM_0
-    crystmatch -I POSCAR_I POSCAR_F 3
+    crystmatch -I POSCAR_I POSCAR_F 3 --fix-integer
     ```
 
 Similar to `nebmake.pl` provided by [VTST scripts](https://theory.cm.utexas.edu/vtsttools/scripts.html), the following files will be created in the current directory:
@@ -273,7 +273,7 @@ They can be directly used for subsequent [SSNEB calculations](https://theory.cm.
     `nebmake.pl` provided by VTST scripts does not preserve the CSM between `POSCAR_I` and `POSCAR_F`. Specifically, it will first reduce each fractional coordinate to `[0,1)` and then interpolate the reduced coordinates. This may lead to unexpected CSMs and thus incorrect transition paths as well as their energy barriers. We always recommend interpolating structures by:
     
     ```
-    crystmatch -I POSCAR_I POSCAR_F N_IMAGES
+    crystmatch -I POSCAR_I POSCAR_F N_IMAGES --fix-integer
     ```
 
 ### Redistributing images along the transition path

@@ -52,7 +52,7 @@ def main():
     parser = argparse.ArgumentParser(
         prog = __name__,
         formatter_class = argparse.RawDescriptionHelpFormatter,
-        usage = "%(prog)s [-h] [-V] [-E POSCAR_I POSCAR_F MAX_MU MAX_STRAIN] [-R CSMLIST [IND1 IND2 ...]] [-D POSCAR_I POSCAR_F] [-n IMAGES] [-r]"\
+        usage = "%(prog)s [-h] [-V] [-E POSCAR_I POSCAR_F MAX_MU MAX_STRAIN] [-R CSMLIST [IND1 IND2 ...]] [-D POSCAR_I POSCAR_F] [-I POSCAR_I POSCAR_F N_IMAGES] [-P N_IMAGES] [-f] [-l ELL] "\
                 + "[-e CSMCAR] [-a MAX_D] [-t TOL] [-i [SIZE]] [-o ASSUM] [-p [ASSUM]] [-x [ASSUM]] [-m] [-c] [-s]",
         description = __description__,
         epilog = __epilog__)
@@ -73,7 +73,7 @@ def main():
     parser.add_argument("-a", "--all", type=float, metavar='MAX_D',
                         help="enumerate all CSMs for each SLM, with MAX_D as the upper bound for the shuffle distance")
     parser.add_argument("-f", "--fix-integer", action='store_true',
-                        help="when using --direct, do not add or subtract integers to fractional coordinates")
+                        help="when using --direct or --interpolate, do not add or subtract integers to fractional coordinates")
     parser.add_argument("-l", type=float, default=2.0, metavar='ELL',
                         help="using l-norm to quantify the shuffle distance (2.0 for RMSD and 1.0 for simple sum of distances)")
     parser.add_argument("-t", "--tol", "--tolerance", type=float, default=1e-3, metavar='TOL',
@@ -85,7 +85,7 @@ def main():
     parser.add_argument("-p", "--poscar", nargs='?', type=str, default=None, const='norot', choices=['norot', 'uspfixed'], metavar='ASSUM',
                         help="export each enumerated/read CSM as a pair of POSCAR files (default is 'norot')")
     parser.add_argument("-x", "--xdatcar", nargs='?', type=str, default=None, const='norot', choices=['norot', 'uspfixed'], metavar='ASSUM',
-                        help="export each enumerated/read CSM as an XDATCAR file with 100 frames (default is 'norot')")
+                        help="export each enumerated/read CSM as an XDATCAR file with 52 frames (default is 'norot')")
     parser.add_argument("-m", "--mediumcell", action='store_true',
                         help="when using --poscar or --xdatcar, output the average cell instead of the initial and final cells")
     parser.add_argument("-c", "--csv", action='store_true',

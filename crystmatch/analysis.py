@@ -41,8 +41,8 @@ def decompose_cryst(cryst_sup, tol=1e-3):
     cryst_prim : cryst
         The primitive crystal structure associated with `cryst_sup`.
     m : (3, 3) array of ints
-        The integer matrix satisfying `c_sup = c_prim @ m` and mapping primitive-cell
-        fractional coordinates to those in `cryst_sup`.
+        The integer matrix satisfying `cryst_sup[0].T = cryst_prim[0].T @ m`.
+        It maps supercell fractional coordinates to primitive-cell fractional coordinates.
     """
     sym = get_symmetry_dataset(cryst_to_spglib(cryst_sup), symprec=tol)
     c_prim = sym.primitive_lattice.T
@@ -56,7 +56,7 @@ def csm_to_cryst(crystA: Cryst, crystB: Cryst, slm: SLM, p: NDArray[np.int32], k
     orientation: Literal['norot', 'uspfixed'] = 'norot', use_medium_cell: bool = False,
     min_t0: bool = False, weight_func: Union[Dict[str, float], None] = None, l: float = 2.0
 ) -> Union[tuple[Cryst, Cryst], tuple[Cryst, Cryst, Cryst]]:
-    """Convert the IMT and PCT representation of a CSM to a pair of crysts.
+    """Convert a CSM to an initial supercell and one or two final supercells.
     
     Parameters
     ----------
@@ -72,9 +72,9 @@ def csm_to_cryst(crystA: Cryst, crystB: Cryst, slm: SLM, p: NDArray[np.int32], k
         The orientation of the final structure, either 'norot' or 'uspfixed', which means that the deformation is rotation-free \
             or fixing the uniformly scaled plane (USP). When 'uspfixed', two final structures are returned since there are two USPs.
     use_medium_cell : bool, optional
-        Whether to return the average cell of `crystA_sup` and `crystB_sup`.
+        Use the half-distorted cell for both structures. Requires `orientation='norot'`.
     min_t0 : bool, optional
-        Whether to use optimal translation of `crystB_sup_norot` to minimize the shuffle distance.
+        Whether to translate the final structure to minimize the shuffle distance.
     weight_func : dict, optional
         The weight function used when minimizing the shuffle distance, with keys as atomic species. \
             If None, all atoms have the same weight.
@@ -86,9 +86,9 @@ def csm_to_cryst(crystA: Cryst, crystB: Cryst, slm: SLM, p: NDArray[np.int32], k
     crystA_sup : cryst
         The initial structure.
     crystB_sup_norot : cryst
-        The final structure, whose lattice vectors and atoms are matched to `crystA_sup` according to the CSM, with rotation-free orientation.
+        The final structure for `orientation='norot'` only.
     crystB_sup_uspfixed_1, crystB_sup_uspfixed_2 : cryst
-        The final structure, whose lattice vectors and atoms are matched to `crystA_sup` according to the CSM, with uniformly scaled plane fixed.
+        The two final structures for `orientation='uspfixed'` only, one for each USP.
     """
     crystA_sup, crystB_sup, c_sup_half, _, _ = create_common_supercell(crystA, crystB, slm)
     speciesA = crystA_sup[1]
@@ -193,7 +193,7 @@ def csm_distance(crystA, crystB, slm, p, ks, weight_func=None, l=2.0, min_t0=Tru
     d : float
         The shuffle distance of the CSM.
     t0 : (3, 1) array, optional
-        The optimal overall translation. Only returned if `return_t0` is True.
+        The overall translation in fractional coordinates, returned when both `min_t0` and `return_t0` are True.
     """
     crystA_sup, crystB_sup, c_sup_half, _, _ = create_common_supercell(crystA, crystB, slm)
     pA_sup = crystA_sup[2].T
@@ -228,7 +228,7 @@ def primitive_shuffle(crystA, crystB, slm0, p0, ks0):
     Returns
     -------
     slm : slm
-        The IMT representation of the SLM with minimal multiplicity.
+        The IMT of the smallest supercell that preserves the given CSM.
     p : (Z1, ) array of ints
         The permutation part of the new PCT.
     ks : (3, Z1) array of ints
@@ -369,7 +369,7 @@ def deviation_angle(
     Returns
     -------
     anglelist : (N,) array
-        Contains rotation angles that measure the difference of each SLM and the given orientation.
+        The deviation angle in radians for each SLM.
     """
     assert la.det(r).round(decimals=4) == 1
     cA = crystA[0].T
@@ -777,7 +777,7 @@ def load_npz(filename, verbose=True):
     Parameters
     ----------
     filename : str
-        The name of the archive file to read.
+        The name of a trusted archive file. Loading the metadata uses pickle.
     verbose : bool, optional
         Whether to print a summary of the loaded content.
 
@@ -818,7 +818,7 @@ def unzip_csm(csm_ind, crystA, crystB, slmlist, slm_ind, pct_arrs):
     Parameters
     ----------
     csm_ind : int
-        The index of the CSM to extract.
+        The zero-based index of the CSM in `slm_ind`.
     crystA, crystB : cryst
         The initial and final primitive crystal structures used to determine
         multiplicity.
@@ -867,8 +867,7 @@ def save_poscar(
     Returns
     -------
     result : str or None
-        The POSCAR content as a string when `filename` is None`; otherwise None after
-        the file has been written.
+        The POSCAR text if `filename` is None, otherwise None.
     """
     species_name, species_counts = _species_to_poscar(cryst[1])
     content = crystname if crystname is not None else ""
@@ -887,7 +886,7 @@ def save_poscar(
         return content
 
 def nebmake(crystA_sup, crystB_sup, n_im):
-    """Interpolate crystal structures along a transition path.
+    """Interpolate fractional coordinates linearly and raise the principal stretches to the path parameter.
 
     Parameters
     ----------
@@ -899,7 +898,7 @@ def nebmake(crystA_sup, crystB_sup, n_im):
     Returns
     -------
     crystlist : list of cryst
-        The full list of interpolated structures, including both endpoints.
+        The `n_im + 2` structures, including both endpoints. The final cell has the rigid rotation removed.
     """
     if not (crystA_sup[1] == crystB_sup[1]).all():
         raise ValueError("Atomic species of crystA and crystB must be the same.")
@@ -929,7 +928,7 @@ def save_xdatcar(
     crystname: Union[str, None] = None
 ) -> None:
     """
-    Save the linear interpolation between `crystA` and `crystB` to a single XDATCAR file.
+    Save the structures generated by `nebmake` to a single XDATCAR file.
     
     Parameters
     ----------
@@ -938,10 +937,10 @@ def save_xdatcar(
     crystA_sup, crystB_sup : cryst
         The initial and final crystal structures with specified atomic correspondence.
     n_im : int, optional
-        Number of images to generate. Default is 50.
+        Number of intermediate images. The file contains `n_im + 2` frames including the endpoints.
     crystname : str, optional
-        A system description to write to the comment line of each XDATCAR frame. If
-        `crystname` is None, the stem of `filename` is used.
+        Pass a string for the frame comments. An empty string uses the part of `filename`
+        before the first dot. The default `None` raises `TypeError`.
 
     Returns
     -------

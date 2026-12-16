@@ -242,14 +242,14 @@ tuple[tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.int32]], Dict[s
     cryst : cryst
         The crystal structure, represented as a tuple of `(lattice, species, positions)`.
     return_dict : bool, optional
-        If True, return a dictionary mapping species to unique numbers.
+        If True, also return the species labels indexed by species number.
 
     Returns
     -------
     spglib_cell : 3-tuple
         The spglib-compatible format.
-    species_dict : dict, optional
-        A dictionary mapping species to unique numbers. Only returned if `return_dict` is True.
+    species_dict : 1D array of str, optional
+        `species_dict[spglib_cell[2]]` recovers `cryst[1]`. Only returned if `return_dict` is True.
     """
     species_dict, numbers = np.unique(cryst[1], return_inverse=True)
     spglib_cell = (cryst[0], cryst[2], numbers)
@@ -266,8 +266,8 @@ def spglib_to_cryst(
     ----------
     spglib_cell : 3-tuple
         The spglib-compatible cell, represented as `(lattice, positions, species_numbers)`.
-    species_dict : dict
-        A dictionary mapping species to unique numbers, usually obtained from `cryst_to_spglib()`.
+    species_dict : 1D array of str
+        Species labels returned by `cryst_to_spglib(cryst, return_dict=True)`.
     
     Returns
     -------
@@ -345,11 +345,11 @@ def create_common_supercell(
     crystB_sup : cryst
         The supercell structure of `crystB`.
     c_sup_half : (3, 3) array of floats
-        The half-distorted supercell.
+        The half-distorted supercell with lattice vectors as columns.
     mA : (3, 3) array of ints
-        The matrix that transforms `crystA` to `crystA_sup`.
+        The matrix satisfying `crystA_sup[0].T = crystA[0].T @ mA`.
     mB : (3, 3) array of ints
-        The matrix that transforms `crystB` to `crystB_sup`.
+        The matrix satisfying `crystB_sup[0].T = crystB[0].T @ mB`.
     """
     # Unpacking crystal structures.
     cA = crystA[0].T
@@ -536,7 +536,7 @@ def get_pure_rotation(
     -------
     g : (..., 3, 3) array of ints
         A point group of the first kind, containing all pure rotations appeared in the space group of `cryst`, \
-            elements of which are integer matrices (using the columns of `cryst[1]` as basis vectors).
+            elements of which are integer matrices (using the rows of `cryst[0]` as basis vectors).
     """
     g = get_symmetry(cryst_to_spglib(cryst), symprec=tol)['rotations']
     g = g[la.det(g).round(decimals=4)==1,:,:]
@@ -855,7 +855,7 @@ def pct_distance(
     Parameters
     ----------
     c : (3, 3) array
-        The lattice vectors of the crystal structure.
+        The lattice vectors as columns.
     pA, pB : (3, Z) array
         The fractional coordinates of the atoms in the initial and final structures, respectively.
     p : (Z, ) array of ints
@@ -876,7 +876,7 @@ def pct_distance(
     distance : float
         The shuffle distance.
     t0 : (3, 1) array
-        The best overall translation, reshaped as a 3x1 matrix. Only returned if `return_t0` is True.
+        The overall translation in fractional coordinates, returned when both `min_t0` and `return_t0` are True.
     """
     if ks.shape != (3,len(p)): raise ValueError("'p' and 'ks' must have the same number of atoms.")
     if not min_t0: return np.average(((c @ (pB[:,p] + ks - pA))**2).sum(axis=0)**(l/2), weights=weights) ** (1/l)

@@ -83,7 +83,7 @@ def enumerate_imt(
     max_iter: int = 1000,
     verbose: int = 1
 ) -> NDArray[np.int32]:
-    """Enumerating all IMTs of multiplicity `mu` with `strain` smaller than `max_strain`.
+    """Enumerate noncongruent SLMs of multiplicity `mu` with `strain <= max_strain`.
 
     Parameters
     ----------
@@ -206,7 +206,8 @@ def optimize_pct_fixed(
     pA, pB : (3, Z) array
         The fractional coordinates of the atoms in the initial and final structures, respectively.
     constraint : Constraint, optional
-        The constraint on the permutation.
+        Import `Constraint` from `crystmatch.enumeration`. Its `enforce` and `prevent` sets
+        contain zero-based pairs `(i, j)` requiring or forbidding `p[i] == j`, respectively.
     weight_func : dict, optional
         The weight function, with keys as atomic species. If None, all atoms have the same weight.
     l : float, optional
@@ -295,7 +296,7 @@ def optimize_pct(crystA, crystB, slm, constraint=Constraint(set(),set()), weight
     slm : slm
         The SLM, represented by a triplet of integer matrices like `(hA, hB, q)`.
     constraint : Constraint, optional
-        The permutation constraint used in Murty's algorithm.
+        The permutation constraint described in `optimize_pct_fixed`.
     weight_func : dict, optional
         The weight function, with keys as atomic species. If None, all atoms have the same weight.
     l : float, optional
@@ -353,6 +354,13 @@ def pct_fill(crystA, crystB, slm, max_d, p, ks0=None, weight_func=None, l=2.0, w
     valid : (N, 3, Z) array of ints
         All class-wise translations `ks` such that the PCT `(p, ks)` has shuffle
         distance not larger than `max_d`.
+
+    Raises
+    ------
+    ValueError
+        If `p` is not a species-preserving permutation, `ks0` is invalid or exceeds
+        the cutoff, or the numeric inputs violate `max_d >= 0`, `l >= 1` or positive
+        atomic weights. The cutoff, norm and weights must be finite.
     """
     crystA_sup, crystB_sup, c, _, _ = create_common_supercell(crystA, crystB, slm)
     species = crystA_sup[1]
@@ -688,7 +696,7 @@ def enumerate_rep_csm(crystA: Cryst, crystB: Cryst, max_mu: int, max_strain: flo
     strain: Callable[[NDArray[np.float64]], NDArray[np.float64]] = rmss, tol: float = 1e-3, max_iter: int = 1000,
     weight_func: Union[Dict[str, float], None] = None, l: float = 2.0, t_grid: int = 64, verbose: int = 1
 ) -> tuple[NDArray[np.int32], list[NDArray[np.int32]], NDArray[np.int32], NDArray[np.float64], NDArray[np.float64]]:
-    """Enumerating all representative CSMs with multiplicity and strain not larger than `max_mu` and `max_strain`.
+    """Return one representative CSM per distinct deformation gradient found within the multiplicity and strain bounds.
     
     Parameters
     ----------
@@ -705,20 +713,20 @@ def enumerate_rep_csm(crystA: Cryst, crystB: Cryst, max_mu: int, max_strain: flo
     tol : float, optional
         The tolerance for `spglib` symmetry detection.
     max_iter : int, optional
-        The maximum iteration number for IMT generation.
+        Initial limit on consecutive iterations without a new SLM. See `enumerate_imt`.
     weight_func : dict, optional
         A dictionary of atomic weights for each species. If None, all atoms have the same weight.
     l : float, optional
         The exponent of the l-norm used for distance calculation.
     t_grid : int, optional
-        The number of grid points for PCT optimization.
+        The number of Sobol trial translations for PCT optimization.
     verbose : int, optional
         The level of verbosity.
     
     Returns
     -------
     slmlist : (N, 3, 3, 3) array of ints
-        The IMTs enumerated.
+        The SLMs of the representative CSMs, in CSM order.
     pct_arrs : list
         A list whose first element is the placeholder string `NPZ_ARR_COMMENT`, and
         whose remaining elements are `(N_mu, mu * lcm(Z_A, Z_B), 4)` arrays storing
@@ -797,7 +805,7 @@ def enumerate_all_csm(crystA: Cryst, crystB: Cryst, max_mu: int, max_strain: flo
     strain: Callable[[NDArray[np.float64]], NDArray[np.float64]] = rmss, tol: float = 1e-3, max_iter: int = 1000,
     weight_func: Union[Dict[str, float], None] = None, l: float = 2.0, t_grid: int = 16, verbose: int = 1
 ) -> tuple[NDArray[np.int32], NDArray[np.int32], list[NDArray[np.int32]], NDArray[np.int32], NDArray[np.float64], NDArray[np.float64]]:
-    """Enumerating all CSMs with multiplicity, strain, and shuffle distance not larger than `max_mu`, `max_strain`, and `max_d`.
+    """Enumerate CSMs within the multiplicity, strain and shuffle distance bounds.
     
     Parameters
     ----------
@@ -816,31 +824,31 @@ def enumerate_all_csm(crystA: Cryst, crystB: Cryst, max_mu: int, max_strain: flo
     tol : float, optional
         The tolerance for `spglib` symmetry detection.
     max_iter : int, optional
-        The maximum iteration number for IMT generation.
+        Initial limit on consecutive iterations without a new SLM. See `enumerate_imt`.
     weight_func : dict, optional
         A dictionary of atomic weights for each species. If None, all atoms have the same weight.
     l : float, optional
         The exponent of the l-norm used for distance calculation.
     t_grid : int, optional
-        The number of grid points for PCT optimization.
+        The number of Sobol trial translations for PCT optimization.
     verbose : int, optional
         The level of verbosity.
     
     Returns
     -------
     slmlist : (N, 3, 3, 3) array of ints
-        The IMTs enumerated.
-    slm_ind : (N,) array of ints
-        The indices of the IMTs of the CSMs.
+        The `N` SLMs found, including those with no CSM within the distance cutoff.
+    slm_ind : (M,) array of ints
+        For each of the `M` CSMs, `slm_ind[i]` indexes its SLM in `slmlist`.
     pct_arrs : list
         A list whose first element is the placeholder string `NPZ_ARR_COMMENT`, and
         whose remaining elements are `(N_mu, mu * lcm(Z_A, Z_B), 4)` arrays storing
         the PCTs of multiplicity `mu`.
-    mulist : (N,) array of ints
+    mulist : (M,) array of ints
         The multiplicities of the CSMs.
-    strainlist : (N,) array of floats
+    strainlist : (M,) array of floats
         The `strain` values of the CSMs.
-    dlist : (N, ) array of floats
+    dlist : (M,) array of floats
         The shuffle distances of the CSMs.
     """
     
