@@ -320,6 +320,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#reading-a-csm-from-an-npz-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reading a CSM from an NPZ file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#crystmatch" class="md-nav__link">
     <span class="md-ellipsis">
       crystmatch
@@ -886,6 +895,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#reading-a-csm-from-an-npz-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Reading a CSM from an NPZ file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#crystmatch" class="md-nav__link">
     <span class="md-ellipsis">
       crystmatch
@@ -1427,15 +1445,39 @@
 <tr>
 <td><code>cryst</code></td>
 <td><code>(lattice, species, positions)</code></td>
-<td>A crystal structure described by a primitive cell <code>lattice</code>, atomic species <code>species</code>, and fractional coordinates <code>positions</code>. Cell vectors are <strong>rows</strong> of <code>lattice</code>.</td>
+<td>The <strong>rows</strong> of <code>lattice</code> are the cell vectors. For <code>Z</code> atoms, <code>species</code> has shape <code>(Z,)</code> and <code>positions</code> contains fractional coordinates of shape <code>(Z, 3)</code>.</td>
 </tr>
 <tr>
 <td><code>slm</code></td>
 <td><code>(hA, hB, q)</code></td>
-<td>A <a href="https://arxiv.org/abs/2305.05278">sublattice match</a> (SLM) described by an integer-matrix triplet.</td>
+<td>A <a href="https://arxiv.org/abs/2305.05278">sublattice match</a> (SLM) described by an integer-matrix triplet (IMT). Each matrix has shape <code>(3, 3)</code>.</td>
+</tr>
+<tr>
+<td>PCT</td>
+<td><code>(p, ks)</code></td>
+<td>A permutation <code>p</code> of shape <code>(Z,)</code> and class-wise translations <code>ks</code> of shape <code>(3, Z)</code> in a supercell of <code>Z</code> atoms.</td>
+</tr>
+<tr>
+<td>CSM</td>
+<td><code>(slm, p, ks)</code></td>
+<td>A crystal-structure match (CSM) between two given primitive structures. The SLM determines the supercells and the PCT determines the atom-to-atom correspondence.</td>
 </tr>
 </tbody>
 </table>
+<p>For the supercells returned by <a href="#crystmatch.create_common_supercell"><code>create_common_supercell</code></a>, atom <code>i</code> in the initial supercell maps to fractional coordinates <code>crystB_sup[2][p[i]] + ks[:, i]</code> in the final supercell, before any overall translation.</p>
+<h2 id="reading-a-csm-from-an-npz-file">Reading a CSM from an NPZ file</h2>
+<p>In the <a href="../#enumerating-representative-csms">tutorial example</a>, each SLM has one representative CSM. In general, several CSMs can share an SLM. For a zero-based CSM index <code>i</code>, the corresponding SLM is <code>slmlist[slm_ind[i]]</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">crystmatch</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">cm</span>
+
+<span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">slmlist</span><span class="p">,</span> <span class="n">slm_ind</span><span class="p">,</span> <span class="n">pct_arrs</span><span class="p">,</span> <span class="n">table</span> <span class="o">=</span> <span class="n">cm</span><span class="o">.</span><span class="n">load_npz</span><span class="p">(</span><span class="s2">&quot;CSMLIST-m2s0.4.npz&quot;</span><span class="p">)</span>
+<span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">slm_ind</span><span class="p">):</span>
+    <span class="n">slm</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ks</span> <span class="o">=</span> <span class="n">cm</span><span class="o">.</span><span class="n">unzip_csm</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">slmlist</span><span class="p">,</span> <span class="n">slm_ind</span><span class="p">,</span> <span class="n">pct_arrs</span><span class="p">)</span>
+    <span class="n">slm</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ks</span> <span class="o">=</span> <span class="n">cm</span><span class="o">.</span><span class="n">primitive_shuffle</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">slm</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ks</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;Period in atoms&quot;</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">p</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;RMSD in Å&quot;</span><span class="p">,</span> <span class="n">cm</span><span class="o">.</span><span class="n">csm_distance</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">slm</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ks</span><span class="p">))</span>
+</code></pre></div>
+<p><a href="#crystmatch.unzip_csm"><code>unzip_csm</code></a> locates the PCT in <code>pct_arrs[mu]</code>, where <code>mu</code> is the multiplicity of the SLM. <a href="#crystmatch.unzip_pct"><code>unzip_pct</code></a> unpacks a single <code>(Z, 4)</code> array into <code>p</code> and <code>ks</code>.</p>
+<p>The example uses equal weights and <code>l=2</code>. To reproduce a distance computed with other settings, pass the same <code>weight_func</code> and <code>l</code> to <a href="#crystmatch.csm_distance"><code>csm_distance</code></a>. The stored values and column names are available as <code>table.data</code> and <code>table.header</code>.</p>
 
 
 <div class="doc doc-object doc-module">
@@ -1858,7 +1900,7 @@ between the initial and final structure. Returns None if not provided.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If True, return a dictionary mapping species to unique numbers.</p>
+                <p>If True, also return the species labels indexed by species number.</p>
               </div>
             </td>
             <td>
@@ -1890,11 +1932,11 @@ between the initial and final structure. Returns None if not provided.</p>
           </tr>
           <tr class="doc-section-item">
 <td><code>species_dict</code></td>            <td>
-                  <code>(<span title="dict">dict</span>, <span title="optional">optional</span>)</code>
+                  <code>1D array of str, optional</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A dictionary mapping species to unique numbers. Only returned if <code>return_dict</code> is True.</p>
+                <p><code>species_dict[spglib_cell[2]]</code> recovers <code>cryst[1]</code>. Only returned if <code>return_dict</code> is True.</p>
               </div>
             </td>
           </tr>
@@ -1952,11 +1994,11 @@ between the initial and final structure. Returns None if not provided.</p>
                 <code>species_dict</code>
             </td>
             <td>
-                  <code><span title="dict">dict</span></code>
+                  <code>1D array of str</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A dictionary mapping species to unique numbers, usually obtained from <code>cryst_to_spglib()</code>.</p>
+                <p>Species labels returned by <code>cryst_to_spglib(cryst, return_dict=True)</code>.</p>
               </div>
             </td>
             <td>
@@ -2282,7 +2324,7 @@ between the initial and final structure. Returns None if not provided.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The half-distorted supercell.</p>
+                <p>The half-distorted supercell with lattice vectors as columns.</p>
               </div>
             </td>
           </tr>
@@ -2292,7 +2334,7 @@ between the initial and final structure. Returns None if not provided.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The matrix that transforms <code>crystA</code> to <code>crystA_sup</code>.</p>
+                <p>The matrix satisfying <code>crystA_sup[0].T = crystA[0].T @ mA</code>.</p>
               </div>
             </td>
           </tr>
@@ -2302,7 +2344,7 @@ between the initial and final structure. Returns None if not provided.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The matrix that transforms <code>crystB</code> to <code>crystB_sup</code>.</p>
+                <p>The matrix satisfying <code>crystB_sup[0].T = crystB[0].T @ mB</code>.</p>
               </div>
             </td>
           </tr>
@@ -2928,7 +2970,7 @@ between the initial and final structure. Returns None if not provided.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A point group of the first kind, containing all pure rotations appeared in the space group of <code>cryst</code>,             elements of which are integer matrices (using the columns of <code>cryst[1]</code> as basis vectors).</p>
+                <p>A point group of the first kind, containing all pure rotations appeared in the space group of <code>cryst</code>,             elements of which are integer matrices (using the rows of <code>cryst[0]</code> as basis vectors).</p>
               </div>
             </td>
           </tr>
@@ -2952,7 +2994,7 @@ between the initial and final structure. Returns None if not provided.</p>
     <div class="doc doc-contents ">
 
         <p>Find the set difference of two 2D integer arrays, <code>arr1</code> and <code>arr2</code>.
-This function is provided by @norok2 on StackOverflow: https://stackoverflow.com/a/66674679.</p>
+Adapted from @norok2 on StackOverflow: https://stackoverflow.com/a/66674679.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -3275,7 +3317,7 @@ This function is provided by @norok2 on StackOverflow: https://stackoverflow.com
 
 
 <h3 id="crystmatch.lll_reduce" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">lll_reduce</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">delta</span><span class="o">=</span><span class="mf">0.75</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">lll_reduce</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">delta</span><span class="o">=</span><span class="mf">0.75</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">legacy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
 
 </h3>
 
@@ -3326,6 +3368,22 @@ This function is provided by @norok2 on StackOverflow: https://stackoverflow.com
             </td>
             <td>
                   <code>0.75</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>legacy</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Reproduce the basis used in Crystmatch 2.1.4 archives.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
             </td>
           </tr>
       </tbody>
@@ -3523,7 +3581,7 @@ This function is provided by @norok2 on StackOverflow: https://stackoverflow.com
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The lattice vectors of the crystal structure.</p>
+                <p>The lattice vectors as columns.</p>
               </div>
             </td>
             <td>
@@ -3687,7 +3745,7 @@ This function is provided by @norok2 on StackOverflow: https://stackoverflow.com
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The best overall translation, reshaped as a 3x1 matrix. Only returned if <code>return_t0</code> is True.</p>
+                <p>The overall translation in fractional coordinates, returned when both <code>min_t0</code> and <code>return_t0</code> are True.</p>
               </div>
             </td>
           </tr>
@@ -3902,7 +3960,7 @@ This function is provided by @norok2 on StackOverflow: https://stackoverflow.com
 
     <div class="doc doc-contents ">
 
-        <p>Enumerating all IMTs of multiplicity <code>mu</code> with <code>strain</code> smaller than <code>max_strain</code>.</p>
+        <p>Enumerate noncongruent SLMs of multiplicity <code>mu</code> with <code>strain &lt;= max_strain</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4174,7 +4232,8 @@ SLMs. This limit may be increased adaptively during the search.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The constraint on the permutation.</p>
+                <p>Import <code>Constraint</code> from <code>crystmatch.enumeration</code>. Its <code>enforce</code> and <code>prevent</code> sets
+contain zero-based pairs <code>(i, j)</code> requiring or forbidding <code>p[i] == j</code>, respectively.</p>
               </div>
             </td>
             <td>
@@ -4232,30 +4291,50 @@ SLMs. This limit may be increased adaptively during the search.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The least shuffle distance, or <code>IMPOSSIBLE_DISTANCE</code> if no assignment
-satisfies the constraint.</p>
+                <p>The least shuffle distance.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
 <td><code>p</code></td>            <td>
-                  <code>(Z, ) array of ints or None</code>
+                  <code>(Z, ) array of ints</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The permutation part of the PCT with the least shuffle distance. Returns
-None if the constraint is infeasible.</p>
+                <p>The permutation part of the PCT with the least shuffle distance.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
 <td><code>ks</code></td>            <td>
-                  <code>(3, Z) array of ints or None</code>
+                  <code>(3, Z) array of ints</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The class-wise translation part of the PCT with the least shuffle distance.
-Returns None if the constraint is infeasible.</p>
+                <p>The class-wise translation part of the PCT with the least shuffle distance.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the constraint is invalid or no species-preserving permutation satisfies it.</p>
               </div>
             </td>
           </tr>
@@ -4349,7 +4428,7 @@ Returns None if the constraint is infeasible.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The permutation constraint used in Murty's algorithm.</p>
+                <p>The permutation constraint described in <code>optimize_pct_fixed</code>.</p>
               </div>
             </td>
             <td>
@@ -4579,8 +4658,8 @@ Returns None if the constraint is infeasible.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A known valid class-wise translation to seed the flood fill. If None, one is
-obtained by <code>optimize_ct</code>.</p>
+                <p>A known valid translation. Fix the first column to that of <code>ks0</code>, or
+to zero if omitted, to remove the common integer translation.</p>
               </div>
             </td>
             <td>
@@ -4656,6 +4735,31 @@ obtained by <code>optimize_ct</code>.</p>
               <div class="doc-md-description">
                 <p>All class-wise translations <code>ks</code> such that the PCT <code>(p, ks)</code> has shuffle
 distance not larger than <code>max_d</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>p</code> is not a species-preserving permutation, <code>ks0</code> is invalid or exceeds
+the cutoff, or the numeric inputs violate <code>max_d &gt;= 0</code>, <code>l &gt;= 1</code> or positive
+atomic weights. The cutoff, norm and weights must be finite.</p>
               </div>
             </td>
           </tr>
@@ -5463,7 +5567,7 @@ and forbidding the next one.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Enumerating all representative CSMs with multiplicity and strain not larger than <code>max_mu</code> and <code>max_strain</code>.</p>
+        <p>Return one representative CSM per distinct deformation gradient found within the multiplicity and strain bounds.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5582,7 +5686,7 @@ and forbidding the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The maximum iteration number for IMT generation.</p>
+                <p>Initial limit on consecutive iterations without a new SLM. See <code>enumerate_imt</code>.</p>
               </div>
             </td>
             <td>
@@ -5630,7 +5734,7 @@ and forbidding the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The number of grid points for PCT optimization.</p>
+                <p>The number of Sobol trial translations for PCT optimization.</p>
               </div>
             </td>
             <td>
@@ -5672,7 +5776,7 @@ and forbidding the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The IMTs enumerated.</p>
+                <p>The SLMs of the representative CSMs, in CSM order.</p>
               </div>
             </td>
           </tr>
@@ -5737,7 +5841,7 @@ the representative PCTs of multiplicity <code>mu</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Enumerating all CSMs with multiplicity, strain, and shuffle distance not larger than <code>max_mu</code>, <code>max_strain</code>, and <code>max_d</code>.</p>
+        <p>Enumerate CSMs within the multiplicity, strain and shuffle distance bounds.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5872,7 +5976,7 @@ the representative PCTs of multiplicity <code>mu</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The maximum iteration number for IMT generation.</p>
+                <p>Initial limit on consecutive iterations without a new SLM. See <code>enumerate_imt</code>.</p>
               </div>
             </td>
             <td>
@@ -5920,7 +6024,7 @@ the representative PCTs of multiplicity <code>mu</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The number of grid points for PCT optimization.</p>
+                <p>The number of Sobol trial translations for PCT optimization.</p>
               </div>
             </td>
             <td>
@@ -5962,17 +6066,17 @@ the representative PCTs of multiplicity <code>mu</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The IMTs enumerated.</p>
+                <p>The <code>N</code> SLMs found, including those with no CSM within the distance cutoff.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
 <td><code>slm_ind</code></td>            <td>
-                  <code>(N,) array of ints</code>
+                  <code>(M,) array of ints</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The indices of the IMTs of the CSMs.</p>
+                <p>For each of the <code>M</code> CSMs, <code>slm_ind[i]</code> indexes its SLM in <code>slmlist</code>.</p>
               </div>
             </td>
           </tr>
@@ -5990,7 +6094,7 @@ the PCTs of multiplicity <code>mu</code>.</p>
           </tr>
           <tr class="doc-section-item">
 <td><code>mulist</code></td>            <td>
-                  <code>(N,) array of ints</code>
+                  <code>(M,) array of ints</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -6000,7 +6104,7 @@ the PCTs of multiplicity <code>mu</code>.</p>
           </tr>
           <tr class="doc-section-item">
 <td><code>strainlist</code></td>            <td>
-                  <code>(N,) array of floats</code>
+                  <code>(M,) array of floats</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -6010,7 +6114,7 @@ the PCTs of multiplicity <code>mu</code>.</p>
           </tr>
           <tr class="doc-section-item">
 <td><code>dlist</code></td>            <td>
-                  <code>(N, ) array of floats</code>
+                  <code>(M,) array of floats</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -6112,8 +6216,8 @@ the PCTs of multiplicity <code>mu</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The integer matrix satisfying <code>c_sup = c_prim @ m</code> and mapping primitive-cell
-fractional coordinates to those in <code>cryst_sup</code>.</p>
+                <p>The integer matrix satisfying <code>cryst_sup[0].T = cryst_prim[0].T @ m</code>.
+It maps supercell fractional coordinates to primitive-cell fractional coordinates.</p>
               </div>
             </td>
           </tr>
@@ -6136,7 +6240,7 @@ fractional coordinates to those in <code>cryst_sup</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Convert the IMT and PCT representation of a CSM to a pair of crysts.</p>
+        <p>Convert a CSM to an initial supercell and one or two final supercells.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -6255,7 +6359,7 @@ fractional coordinates to those in <code>cryst_sup</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Whether to return the average cell of <code>crystA_sup</code> and <code>crystB_sup</code>.</p>
+                <p>Use the half-distorted cell for both structures. Requires <code>orientation='norot'</code>.</p>
               </div>
             </td>
             <td>
@@ -6271,7 +6375,7 @@ fractional coordinates to those in <code>cryst_sup</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Whether to use optimal translation of <code>crystB_sup_norot</code> to minimize the shuffle distance.</p>
+                <p>Whether to translate the final structure to minimize the shuffle distance.</p>
               </div>
             </td>
             <td>
@@ -6339,7 +6443,7 @@ fractional coordinates to those in <code>cryst_sup</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The final structure, whose lattice vectors and atoms are matched to <code>crystA_sup</code> according to the CSM, with rotation-free orientation.</p>
+                <p>The final structure for <code>orientation='norot'</code> only.</p>
               </div>
             </td>
           </tr>
@@ -6349,7 +6453,7 @@ fractional coordinates to those in <code>cryst_sup</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The final structure, whose lattice vectors and atoms are matched to <code>crystA_sup</code> according to the CSM, with uniformly scaled plane fixed.</p>
+                <p>The two final structures for <code>orientation='uspfixed'</code> only, one for each USP.</p>
               </div>
             </td>
           </tr>
@@ -6704,7 +6808,7 @@ atomic species. If None, all atoms have the same weight.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The optimal overall translation. Only returned if <code>return_t0</code> is True.</p>
+                <p>The overall translation in fractional coordinates, returned when both <code>min_t0</code> and <code>return_t0</code> are True.</p>
               </div>
             </td>
           </tr>
@@ -6840,7 +6944,7 @@ atomic species. If None, all atoms have the same weight.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The IMT representation of the SLM with minimal multiplicity.</p>
+                <p>The IMT of the smallest supercell that preserves the given CSM.</p>
               </div>
             </td>
           </tr>
@@ -7294,7 +7398,7 @@ scaled plane for each deformation gradient.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Contains rotation angles that measure the difference of each SLM and the given orientation.</p>
+                <p>The deviation angle in radians for each SLM.</p>
               </div>
             </td>
           </tr>
@@ -7897,6 +8001,8 @@ column names.</p>
     <div class="doc doc-contents ">
 
         <p>Save CSM data and metadata to a <code>.npz</code> archive.</p>
+<p>The archive records <code>crystmatch_version</code> and the basis <code>q_sup</code> for each SLM.
+On disk, PCTs use the 2.1.4 basis for compatibility with older readers.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8065,6 +8171,8 @@ column names.</p>
     <div class="doc doc-contents ">
 
         <p>Load CSM data and metadata from a <code>.npz</code> archive.</p>
+<p>Convert PCTs to the current basis. For unversioned archives (through
+2.1.4), reconstruct the file basis with the legacy LLL algorithm.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8087,7 +8195,7 @@ column names.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The name of the archive file to read.</p>
+                <p>The name of a trusted archive file. Loading the metadata uses pickle.</p>
               </div>
             </td>
             <td>
@@ -8225,7 +8333,7 @@ column names.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The index of the CSM to extract.</p>
+                <p>The zero-based index of the CSM in <code>slm_ind</code>.</p>
               </div>
             </td>
             <td>
@@ -8460,8 +8568,7 @@ instead of being written to disk.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The POSCAR content as a string when <code>filename</code> is None`; otherwise None after
-the file has been written.</p>
+                <p>The POSCAR text if <code>filename</code> is None, otherwise None.</p>
               </div>
             </td>
           </tr>
@@ -8484,7 +8591,7 @@ the file has been written.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Interpolate crystal structures along a transition path.</p>
+        <p>Interpolate fractional coordinates linearly and raise the principal stretches to the path parameter.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8565,7 +8672,7 @@ the file has been written.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The full list of interpolated structures, including both endpoints.</p>
+                <p>The <code>n_im + 2</code> structures, including both endpoints. The final cell has the rigid rotation removed.</p>
               </div>
             </td>
           </tr>
@@ -8588,7 +8695,7 @@ the file has been written.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Save the linear interpolation between <code>crystA</code> and <code>crystB</code> to a single XDATCAR file.</p>
+        <p>Save the structures generated by <code>nebmake</code> to a single XDATCAR file.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8659,7 +8766,7 @@ the file has been written.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Number of images to generate. Default is 50.</p>
+                <p>Number of intermediate images. The file contains <code>n_im + 2</code> frames including the endpoints.</p>
               </div>
             </td>
             <td>
@@ -8675,8 +8782,8 @@ the file has been written.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A system description to write to the comment line of each XDATCAR frame. If
-<code>crystname</code> is None, the stem of <code>filename</code> is used.</p>
+                <p>Pass a string for the frame comments. An empty string uses the part of <code>filename</code>
+before the first dot. The default <code>None</code> raises <code>TypeError</code>.</p>
               </div>
             </td>
             <td>

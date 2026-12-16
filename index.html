@@ -675,7 +675,7 @@
 <p>Check whether <code>crystmatch</code> is successfully installed (the first run may take a few minutes to compile the required modules):</p>
 <div class="highlight"><pre><span></span><code>crystmatch --version
 </code></pre></div>
-<p><strong>The current version of <code>crystmatch</code> is <code>2.1.4</code>.</strong></p>
+<p><strong>The current version of <code>crystmatch</code> is <code>2.2.0</code>.</strong></p>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>
 <p>If you prefer using <code>conda</code>, you can install <code>crystmatch</code> by running:
@@ -769,7 +769,7 @@
 <p>Here, <code>CSMLIST-m2s0.4.npz</code> contains all information of the enumerated CSMs and SLMs, but is not intended to be human-readable. <code>SUMMARY-m2s0.4.csv</code> look like this:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># ./SUMMARY-m2s0.4.csv</span>
 
-<span class="c1"># csm_id,  slm_id,      mu,  period,  rmss/%,  rmsd/Å</span>
+<span class="c1"># csm_id,  slm_id,       μ,  period,  RMSS/%,  RMSD/Å</span>
        <span class="mi">0</span><span class="p">,</span>       <span class="mi">0</span><span class="p">,</span>       <span class="mi">1</span><span class="p">,</span>       <span class="mi">4</span><span class="p">,</span>   <span class="mf">21.28</span><span class="p">,</span>  <span class="mf">0.4788</span>
        <span class="mi">1</span><span class="p">,</span>       <span class="mi">1</span><span class="p">,</span>       <span class="mi">1</span><span class="p">,</span>       <span class="mi">4</span><span class="p">,</span>   <span class="mf">26.20</span><span class="p">,</span>  <span class="mf">0.6833</span>
        <span class="mi">2</span><span class="p">,</span>       <span class="mi">2</span><span class="p">,</span>       <span class="mi">1</span><span class="p">,</span>       <span class="mi">4</span><span class="p">,</span>   <span class="mf">30.47</span><span class="p">,</span>  <span class="mf">0.4884</span>
@@ -786,9 +786,9 @@
 </code></pre></div>
 <p>The following files will be created in the current directory:</p>
 <div class="highlight"><pre><span></span><code><span class="p">./</span>
-<span class="err">├──</span> <span class="n">CSMLIST-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">8</span><span class="p">.</span><span class="n">npz</span>     <span class="c"># stores the enumerated CSMs and metadata</span>
-<span class="err">├──</span> <span class="n">SUMMARY-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">8</span><span class="p">.</span><span class="n">csv</span>     <span class="c"># lists the multiplicity, RMSS, and RMSD</span>
-<span class="err">└──</span> <span class="n">SCATTER-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">8</span><span class="p">.</span><span class="n">pdf</span>     <span class="c"># shows the RMSD-RMSS distribution of the CSMs</span>
+<span class="err">├──</span> <span class="n">CSMLIST-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">80</span><span class="p">.</span><span class="n">npz</span>    <span class="c"># stores the enumerated CSMs and metadata</span>
+<span class="err">├──</span> <span class="n">SUMMARY-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">80</span><span class="p">.</span><span class="n">csv</span>    <span class="c"># lists the multiplicity, RMSS, and RMSD</span>
+<span class="err">└──</span> <span class="n">SCATTER-m2s0</span><span class="p">.</span><span class="n">4d1</span><span class="p">.</span><span class="n">80</span><span class="p">.</span><span class="n">pdf</span>    <span class="c"># shows the RMSD-RMSS distribution of the CSMs</span>
 </code></pre></div>
 <div class="admonition warning">
 <p class="admonition-title">Caveat</p>
@@ -838,7 +838,7 @@
 </code></pre></div>
 <p>to optimize the integer parts of the fractional coordinates, which will be stored into <code>EXPORT-direct/CSM_0/POSCAR_I</code> and <code>EXPORT-direct/CSM_0/POSCAR_F</code>. Then, run:</p>
 <div class="highlight"><pre><span></span><code>cd EXPORT-direct/CSM_0
-crystmatch -I POSCAR_I POSCAR_F 3
+crystmatch -I POSCAR_I POSCAR_F 3 --fix-integer
 </code></pre></div>
 </div>
 <p>Similar to <code>nebmake.pl</code> provided by <a href="https://theory.cm.utexas.edu/vtsttools/scripts.html">VTST scripts</a>, the following files will be created in the current directory:</p>
@@ -858,7 +858,7 @@ crystmatch -I POSCAR_I POSCAR_F 3
 <div class="admonition danger">
 <p class="admonition-title">Important</p>
 <p><code>nebmake.pl</code> provided by VTST scripts does not preserve the CSM between <code>POSCAR_I</code> and <code>POSCAR_F</code>. Specifically, it will first reduce each fractional coordinate to <code>[0,1)</code> and then interpolate the reduced coordinates. This may lead to unexpected CSMs and thus incorrect transition paths as well as their energy barriers. We always recommend interpolating structures by:</p>
-<div class="highlight"><pre><span></span><code>crystmatch -I POSCAR_I POSCAR_F N_IMAGES
+<div class="highlight"><pre><span></span><code>crystmatch -I POSCAR_I POSCAR_F N_IMAGES --fix-integer
 </code></pre></div>
 </div>
 <h3 id="redistributing-images-along-the-transition-path">Redistributing images along the transition path</h3>
