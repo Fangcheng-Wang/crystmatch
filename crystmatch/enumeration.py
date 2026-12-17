@@ -229,6 +229,23 @@ def optimize_pct_fixed(
     """
     z = len(species)
     if pA.shape != (3,z) or pB.shape != (3,z): raise ValueError("Atom numbers do not match.")
+    if (z and not constraint.enforce and not constraint.prevent and not weight_func
+            and l == 2.0 and np.all(species == species[0])):
+        # One species, no constraints: the full matrix is one assignment block.
+        # Keep the same eight images and tie order, but only look up the
+        # minimizing image for the Z pairs selected by the assignment.
+        diff = pB[:, None, :] - pA[:, :, None]
+        images = (diff % 1.0)[..., None] + DELTA_K
+        cart = c @ images.reshape(3, -1)
+        squared = (cart**2).sum(axis=0).reshape(z, z, 8)
+        cost = squared.min(axis=2)
+        rows, p = linear_sum_assignment(cost)
+        if cost[rows, p].sum() >= IMPOSSIBLE_DISTANCE**2:
+            raise _NoAssignment("No permutation satisfies the assignment constraints.")
+        image = squared[rows, p].argmin(axis=1)
+        ks = DELTA_K[:, 0, 0, image] - np.floor(diff[:, rows, p]).astype(int)
+        return pct_distance(c, pA, pB, p, ks, min_t0=False), p, ks
+
     for i, j in constraint.enforce | constraint.prevent:
         if any(not isinstance(k, (int, np.integer)) or isinstance(k, bool) or not 0 <= k < z for k in (i,j)):
             raise ValueError("Constraint indices must be integers between 0 and Z-1.")

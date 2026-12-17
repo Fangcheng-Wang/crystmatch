@@ -26,7 +26,7 @@ from .enumeration import *
 from .analysis import *
 
 __name__ = "crystmatch"
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 __author__ = "Fang-Cheng Wang"
 __email__ = "wfc@pku.edu.cn"
 __description__ = "Enumerating and analyzing crystal-structure matches for solid-solid phase transitions."

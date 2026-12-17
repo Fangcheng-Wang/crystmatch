@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 import crystmatch as cm
-from crystmatch.enumeration import Constraint
+from crystmatch.enumeration import Constraint, optimize_pct_local
 
 
 identity = np.array([np.eye(3)] * 3, dtype=int)
@@ -13,6 +13,18 @@ pair = np.eye(3), np.array(['C', 'O']), np.array([[0.,0.,0.], [.25,.25,.25]])
 
 
 class TestCrystmatch(unittest.TestCase):
+    def test_standardize_imt_tied_rotations(self):
+        eye = np.eye(3, dtype=int)
+        group = np.array([eye, [[0,1,0], [1,0,0], [0,0,-1]]])
+
+        def standard(h):
+            return cm.standardize_imt((h, h, eye), group, group)
+
+        # The rotation exchanges the first two axes but preserves the third.
+        first = standard(np.diag([4,1,1]))
+        np.testing.assert_array_equal(first, standard(np.diag([1,4,1])))
+        self.assertFalse(np.array_equal(first, standard(np.diag([1,1,4]))))
+
     def test_quarter_translation(self):
         x = np.zeros((4,3))
         x[:,0] = np.arange(4) / 4
@@ -77,6 +89,34 @@ class TestCrystmatch(unittest.TestCase):
             cm.pct_fill(one, one, identity, .1, np.array([1]))
         with self.assertRaises(ValueError):
             cm.pct_fill(one, one, identity, .1, np.array([0]), np.zeros((1,3), int))
+
+    def test_single_species_rmsd(self):
+        # Equal explicit weights exercise the general weighted assignment.
+        rng = np.random.default_rng(71)
+        for n in (1, 4, 16):
+            species = np.repeat('C', n)
+            a = rng.normal(size=(n, 3)).T
+            b = rng.normal(size=(3, n))
+            cell = np.array([[4., .6, .2], [0., 3., -.4], [0., 0., 2.]])
+            for solve, args in ((cm.optimize_pct_fixed, ()), (optimize_pct_local, (a[:, 0]-b[:, 0],))):
+                got = solve(cell, species, a, b, *args)
+                ref = solve(cell, species, a, b, *args, weight_func={'C': 1.})
+                self.assertAlmostEqual(got[0], ref[0], places=13)
+                np.testing.assert_array_equal(got[1], ref[1])
+                np.testing.assert_array_equal(got[2], ref[2])
+                if args:
+                    np.testing.assert_allclose(got[3], ref[3], atol=1e-14)
+
+    def test_single_species_image_ties_and_constraints(self):
+        cell, species = np.eye(3), np.repeat('C', 2)
+        a = np.zeros((3, 2))
+        b = np.array([[.5, 1.5], [0., 0.], [0., 0.]])
+        distance, p, ks = cm.optimize_pct_fixed(cell, species, a, b)
+        self.assertEqual(distance, .5)
+        np.testing.assert_array_equal(p, [0, 1])
+        np.testing.assert_array_equal(ks, [[-1, -2], [0, 0], [0, 0]])
+        _, p, _ = cm.optimize_pct_fixed(cell, species, a, b, Constraint(set(), {(0, 0)}))
+        np.testing.assert_array_equal(p, [1, 0])
 
     def test_invalid_constraints_and_empty_branches(self):
         c, species, x = pair

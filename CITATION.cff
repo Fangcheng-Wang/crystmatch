@@ -6,7 +6,7 @@ authors:
   - family-names: "Wang"
     given-names: "Fang-Cheng"
     email: "wfc@pku.edu.cn"
-version: "2.2.0"
+version: "2.2.1"
 license: "GPL-3.0-or-later"
 repository-code: "https://github.com/Fangcheng-Wang/crystmatch"
 url: "https://fangcheng-wang.github.io/crystmatch/"

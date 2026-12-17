@@ -724,11 +724,14 @@ def standardize_imt(
         ind = ind[cl[ind,j] == np.min(cl[ind,j])]
         if len(ind) == 1: break
     iA, iB = np.unravel_index(ind, (gA.shape[0], gB.shape[0]))
-    i = np.lexsort(np.array([gA[iA], gB[iB]]).transpose((0,2,3,1)).reshape(18,-1))[0]
-    hAA, qA = hnf(gA[iA[i]] @ hA, return_q=True)
-    hBB, qB = hnf(gB[iB[i]] @ hB, return_q=True)
-    slm0 = (hAA, hBB, qB @ q @ la.inv(qA).round().astype(int))
-    return slm0
+
+    # Tied rotations can exchange sublattices. Compare their resulting IMTs.
+    def candidate(i, j):
+        hAA, qA = hnf(gA[i] @ hA, return_q=True)
+        hBB, qB = hnf(gB[j] @ hB, return_q=True)
+        return hAA, hBB, qB @ q @ la.inv(qA).round().astype(int)
+
+    return min((candidate(i, j) for i, j in zip(iA, iB)), key=lambda imt: tuple(np.ravel(imt)))
 
 def _gram_schmidt(c: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = c.shape[1]
@@ -879,6 +882,14 @@ def pct_distance(
         The overall translation in fractional coordinates, returned when both `min_t0` and `return_t0` are True.
     """
     if ks.shape != (3,len(p)): raise ValueError("'p' and 'ks' must have the same number of atoms.")
+    if l == 2.0 and weights is None:
+        # Avoid generic weighted reductions and tolerance checks on the RMSD path.
+        mapped = pB[:, p] + ks
+        if min_t0:
+            t0 = -(mapped - pA).mean(axis=1, keepdims=True)
+            mapped = mapped + t0
+        d = ((c @ (mapped - pA))**2).sum(axis=0).mean() ** 0.5
+        return (d, t0) if min_t0 and return_t0 else d
     if not min_t0: return np.average(((c @ (pB[:,p] + ks - pA))**2).sum(axis=0)**(l/2), weights=weights) ** (1/l)
     if np.allclose(l, 2.0, atol=1e-6):
         t0 = -np.average(pB[:,p] + ks - pA, axis=1, weights=weights, keepdims=True)
